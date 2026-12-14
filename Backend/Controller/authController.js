@@ -6,6 +6,7 @@ import { finishLogin, clearAuthCookie, publicUser } from "../utils/session.js";
 import { loginFailLimiter, emailKey } from "../middleware/loginLimiter.js";
 import { sendAccountExistsEmail } from "../utils/mailer.js";
 import { issueVerificationToken } from "./emailVerifyController.js";
+import { permissionsFor } from "../utils/permissions.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^0\d{9}$/;
@@ -156,7 +157,10 @@ export const login = async (req, res) => {
         }
 
         // รหัสผ่านถูกแล้วค่อยเช็กสถานะ (ไม่ให้คนเดารหัสรู้ว่าบัญชีถูกปิด)
-        if (!user.is_active) return failResponse(req, res);
+        if (!user.is_active) {
+            loginFailLimiter.resetKey(emailKey(req)); // รหัสผ่านถูกต้อง ไม่นับเป็นครั้งที่ผิด
+            return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "บัญชีถูกระงับ" });
+        }
 
         loginFailLimiter.resetKey(emailKey(req)); // รหัสผ่านถูก -> ล้างตัวนับครั้งที่ผิด
 
@@ -196,7 +200,7 @@ export const logout = (req, res) => {
 };
 
 export const me = (req, res) => {
-    res.json({ user: publicUser(req.user) });
+    res.json({ user: publicUser(req.user), permissions: permissionsFor(req.user.role) });
 };
 
 // =====================================
@@ -289,7 +293,7 @@ export const googleLogin = async (req, res) => {
             }
         }
 
-        if (!user.is_active) return fail();
+        if (!user.is_active) return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "บัญชีถูกระงับ" });
         if (user.locked_until && new Date(user.locked_until) > new Date()) {
             const secs = Math.max(1, Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 1000));
             return res.status(429).json(lockedPayload(secs));

@@ -19,11 +19,21 @@ import AdminDashboard from './page/admin/AdminDashboard.jsx'
 import AdminUsers from './page/admin/AdminUsers.jsx'
 import AdminAudit from './page/admin/AdminAudit.jsx'
 
+import AdminProducts from "./page/admin/AdminProducts.jsx";
+import RequirePermission from "./page/admin/RequirePermission.jsx";
+
+import Products from './page/products/Products.jsx'
+
+
+import SessionNotifier from "./components/SessionNotifier.jsx";
 function App() {
   
 
   return (
+    <>
+    <SessionNotifier />
     <Routes>
+     
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -38,13 +48,18 @@ function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="users" element={<AdminUsers />} />
         <Route path="audit" element={<AdminAudit />} />
+        <Route path="products" element={<RequirePermission perm="products.view"><AdminProducts /></RequirePermission>} />
       </Route>
     </Route>
      
       <Route path="/" element={<Home />} />
+       <Route path="/products" element={<Products />} />
+
+    
     
      
     </Routes>
+    </>
   )
 }
 

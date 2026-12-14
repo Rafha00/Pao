@@ -1,16 +1,20 @@
 import { NavLink, Outlet, useNavigate, useOutletContext } from "react-router-dom";
-import { LayoutDashboard, Users, ScrollText, LogOut, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, Users, ScrollText, LogOut, ShieldCheck, Package } from "lucide-react";
 import { logoutAPI } from "../../api/adminApi";
+import { ROLE_LABELS } from "./ui";
 
+// เมนูแสดงเฉพาะที่บทบาทนั้นมีสิทธิ์ (perm = null คือทุกบทบาทหลังบ้านเห็น)
 const links = [
-    { to: "/admin", label: "ภาพรวม", icon: LayoutDashboard, end: true },
-    { to: "/admin/users", label: "ผู้ใช้", icon: Users },
-    { to: "/admin/audit", label: "ประวัติการกระทำ", icon: ScrollText },
+    { to: "/admin", label: "ภาพรวม", icon: LayoutDashboard, end: true, perm: null },
+    { to: "/admin/products", label: "สินค้า", icon: Package, perm: "products.view" },
+    { to: "/admin/users", label: "ผู้ใช้", icon: Users, perm: "users.manage" },
+    { to: "/admin/audit", label: "ประวัติการกระทำ", icon: ScrollText, perm: "audit.view" },
 ];
 
 export default function AdminLayout() {
-    const ctx = useOutletContext(); // { user } จาก AdminGuard
+    const ctx = useOutletContext(); // { user, permissions } จาก AdminGuard
     const navigate = useNavigate();
+    const visible = links.filter((l) => !l.perm || ctx.permissions.includes(l.perm));
 
     const logout = async () => {
         try { await logoutAPI(); } catch { /* ออกจากหน้าอยู่ดี */ }
@@ -26,7 +30,7 @@ export default function AdminLayout() {
                         <span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-500 text-white"><ShieldCheck size={20} /></span>
                         <div>
                             <p className="font-bold leading-tight">หลังบ้าน</p>
-                            <p className="text-xs text-gray-400">Admin Console</p>
+                            <p className="text-xs text-gray-400">{ROLE_LABELS[ctx.user.role] || ctx.user.role}</p>
                         </div>
                     </div>
                     <button onClick={logout} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-gray-100 lg:hidden">
@@ -35,7 +39,7 @@ export default function AdminLayout() {
                 </div>
 
                 <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:px-4 lg:pb-0" aria-label="เมนูหลังบ้าน">
-                    {links.map(({ to, label, icon: Icon, end }) => (
+                    {visible.map(({ to, label, icon: Icon, end }) => (
                         <NavLink
                             key={to} to={to} end={end}
                             className={({ isActive }) =>

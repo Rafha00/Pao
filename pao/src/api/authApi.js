@@ -14,6 +14,18 @@ const api = axios.create({
     xsrfHeaderName: "X-XSRF-TOKEN",
 });
 
+// บัญชีถูกระงับ -> แจ้ง SessionNotifier (components/SessionNotifier.jsx) ให้แสดง popup
+api.interceptors.response.use(
+    (res) => res,
+    (error) => {
+        const d = error?.response?.data;
+        if (error?.response?.status === 403 && d?.code === "ACCOUNT_SUSPENDED") {
+            window.dispatchEvent(new CustomEvent("auth:suspended"));
+        }
+        return Promise.reject(error);
+    }
+);
+
 const post = async (url, body) => (await api.post(url, body)).data;
 
 export const loginAPI = (p) => post("/auth/login", p); // {email,password,remember}

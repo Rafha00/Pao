@@ -6,6 +6,7 @@ import { authenticator } from "otplib";
 import supabase from "../config/supabase.js";
 import { encrypt, decrypt, sha256 } from "../utils/crypto.js";
 import { verifyMfaToken, setAuthCookie, publicUser } from "../utils/session.js";
+import { BACKOFFICE_ROLES } from "../utils/permissions.js";
 
 authenticator.options = { window: 1 }; // ยอมคลาดเคลื่อน ±30 วินาที
 
@@ -159,7 +160,7 @@ export const setup = async (req, res) => {
         if (!saved || saved.length !== 1) {
             throw new Error("บันทึก mfa_secret ไม่สำเร็จ: ตรวจสอบว่าใช้ service role key และนโยบาย RLS");
         }
-        const uri = authenticator.keyuri(u.email, "Sapwara EXPRESS", secret);
+        const uri = authenticator.keyuri(u.email, process.env.APP_NAME || "BAO EXPRESS", secret);
         res.json({ qr: await QRCode.toDataURL(uri), secret });
     } catch (e) {
         console.error("mfa.setup", e.message);
@@ -206,7 +207,7 @@ export const disable = async (req, res) => {
     try {
         const u = await getUser(req.user.id);
         if (!u || !u.mfa_enabled) return res.status(409).json({ message: "invalid state" });
-        if (u.role === "admin") return res.status(403).json({ message: "admin must keep MFA" });
+        if (BACKOFFICE_ROLES.includes(u.role)) return res.status(403).json({ message: "backoffice roles must keep MFA" });
 
         const { password, code } = req.body || {};
         if (typeof password !== "string" || !(await bcrypt.compare(password, u.password_hash)))

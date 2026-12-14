@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 import supabase from "../config/supabase.js";
-import { COOKIE } from "../utils/session.js";
+import { COOKIE, clearAuthCookie } from "../utils/session.js";
 
 export const authenticate = async (req, res, next) => {
     try {
@@ -20,8 +20,14 @@ export const authenticate = async (req, res, next) => {
 
         if (error) throw error;
 
-        if (!user || !user.is_active) {
+        if (!user) {
             return res.status(401).json({ success: false, message: "บัญชีไม่สามารถใช้งานได้" });
+        }
+
+        // token ถูกต้อง (ผู้ถือคือเจ้าของบัญชีจริง) แต่ถูกระงับ -> บอกเหตุผล ให้หน้าเว็บแสดง popup และเด้งออกจากระบบ
+        if (!user.is_active) {
+            clearAuthCookie(res);
+            return res.status(403).json({ success: false, code: "ACCOUNT_SUSPENDED", message: "บัญชีถูกระงับ" });
         }
 
         // เปลี่ยนรหัสผ่านแล้ว session ที่ออกก่อนหน้านั้นใช้ไม่ได้ (iat เป็นวินาที จึงเผื่อ 1 วินาที)

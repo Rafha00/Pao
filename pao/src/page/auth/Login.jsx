@@ -6,6 +6,7 @@ import { loginAPI, googleLoginAPI } from "../../api/authApi";
 import MfaForm from "./MfaForm";
 import AuthPopup from "./AuthPopup";
 import UnverifiedNotice from "./UnverifiedNotice";
+import NoticeModal from "../../components/NoticeModal";
 import {
     Alert, Field, PasswordInput, SubmitButton, GoogleSection,
     inputCls, EMAIL_RE, getErrorMessage, safeRedirect, saveUser,
@@ -29,8 +30,10 @@ export default function Login() {
     const [unverified, setUnverified] = useState(false);
     const [mfaToken, setMfaToken] = useState(location.state?.mfaToken ?? null);
     const [popup, setPopup] = useState(null);
+    const [welcome, setWelcome] = useState(null); // popup เข้าสู่ระบบสำเร็จ
     const lockUntil = useRef(0);
     const busy = useRef(false);
+    const wentRef = useRef(false);
 
     const closePopup = useCallback(() => setPopup(null), []);
 
@@ -56,6 +59,11 @@ export default function Login() {
         const s = err?.response?.status;
         const d = err?.response?.data || {};
 
+        // บัญชีถูกระงับ: popup แสดงโดย SessionNotifier (ผ่าน axios interceptor) จึงไม่ต้องแสดงข้อผิดพลาดซ้ำ
+        if (s === 403 && d.code === "ACCOUNT_SUSPENDED") {
+            setForm((p) => ({ ...p, password: "" }));
+            return;
+        }
         // รหัสผ่านถูกแต่ยังไม่ได้ยืนยันอีเมล
         if (s === 403 && d.code === "EMAIL_NOT_VERIFIED") {
             setUnverified(true);
@@ -88,7 +96,15 @@ export default function Login() {
             return;
         }
         saveUser(result.user);
-        navigate(redirectTo, { replace: true });
+        // แอดมินที่ไม่ได้ถูกเด้งมาจากหน้าอื่น ไปหลังบ้านเลย
+        const dest = ["admin", "manager", "staff"].includes(result.user.role) && !location.state?.from ? "/admin" : redirectTo;
+        setWelcome({ name: String(result.user.full_name || "").slice(0, 100), dest });
+    };
+
+    const go = (dest) => {
+        if (wentRef.current) return; // กันนำทางซ้ำ (ปุ่ม + ตัวนับเวลาปิดเอง)
+        wentRef.current = true;
+        navigate(dest, { replace: true });
     };
 
     const handleSubmit = async (e) => {
@@ -140,6 +156,17 @@ export default function Login() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    const welcomeModal = welcome ? (
+        <NoticeModal
+            type="success"
+            title="เข้าสู่ระบบสำเร็จ"
+            message={welcome.name ? `ยินดีต้อนรับ ${welcome.name}` : "ยินดีต้อนรับกลับมา"}
+            confirmLabel="ไปต่อ"
+            autoCloseMs={1800}
+            onConfirm={() => go(welcome.dest)}
+        />
+    ) : null;
+
     if (mfaToken) {
         return (
             <>
@@ -154,6 +181,7 @@ export default function Login() {
                     }}
                 />
                 {popup && <AuthPopup key={popup.id} popup={popup} onClose={closePopup} />}
+                {welcomeModal}
             </>
         );
     }
@@ -214,6 +242,7 @@ export default function Login() {
             </p>
 
             {popup && <AuthPopup key={popup.id} popup={popup} onClose={closePopup} />}
+            {welcomeModal}
         </div>
     );
 }

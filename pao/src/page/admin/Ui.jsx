@@ -56,15 +56,25 @@ export function Pager({ page, pageSize, total, onChange }) {
     );
 }
 
+export const ROLE_LABELS = { customer: "ลูกค้า", staff: "พนักงาน", manager: "ผู้จัดการ", admin: "แอดมิน" };
+
 // ชื่อการกระทำใน audit log
 export const ACTION_LABELS = {
     "user.role_changed": "เปลี่ยนบทบาท",
     "user.activated": "เปิดใช้งานบัญชี",
     "user.deactivated": "ระงับบัญชี",
     "user.unlocked": "ปลดล็อกบัญชี",
+    "product.created": "เพิ่มสินค้า",
+    "product.updated": "แก้ไขสินค้า",
+    "product.activated": "แสดงสินค้า",
+    "product.deactivated": "ซ่อนสินค้า",
+    "product.image_added": "เพิ่มรูปสินค้า",
+    "product.image_removed": "ลบรูปสินค้า",
+    "product.image_primary": "เปลี่ยนรูปหลักสินค้า",
 };
 export const describeLog = (log) => {
     const base = ACTION_LABELS[log.action] || log.action;
-    if (log.action === "user.role_changed" && log.meta) return `${base}: ${log.meta.from} → ${log.meta.to}`;
+    if (log.action === "user.role_changed" && log.meta) return `${base}: ${ROLE_LABELS[log.meta.from] || log.meta.from} → ${ROLE_LABELS[log.meta.to] || log.meta.to}`;
+    if (log.action.startsWith("product.") && log.meta?.name) return `${base}: ${log.meta.name}`;
     return base;
 };

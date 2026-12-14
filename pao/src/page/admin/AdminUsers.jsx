@@ -1,253 +1,971 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useOutletContext } from "react-router-dom";
-import { Search, X, Lock, ShieldCheck } from "lucide-react";
+
 import {
-    adminUsersAPI, adminUserAPI, adminSetRoleAPI, adminSetStatusAPI, adminUnlockAPI,
+    Search, X, Lock, ShieldCheck, Users, UserRound,
+    Mail, Phone, CalendarDays, Crown, UserCog,
+    Ban, CheckCircle2, RefreshCw, Clock3,
+    History, ChevronRight, ShieldAlert, Sparkles,
+    SlidersHorizontal, ArrowRight, KeyRound,
+    UserCheck, MailCheck, CircleAlert,
+} from "lucide-react";
+
+import {
+    adminUsersAPI,
+    adminUserAPI,
+    adminSetRoleAPI,
+    adminSetStatusAPI,
+    adminUnlockAPI,
 } from "../../api/adminApi";
-import { Badge, Pager, Spinner, apiError, describeLog, fmtDate } from "./ui";
 
-const ROLE_LABEL = { customer: "ลูกค้า", admin: "แอดมิน" };
-const isLocked = (u) => u.locked_until && new Date(u.locked_until) > new Date();
+import NoticeModal from "../../components/NoticeModal";
 
-function UserBadges({ u }) {
+import {
+    Badge,
+    Pager,
+    Spinner,
+    apiError,
+    describeLog,
+    fmtDate,
+    ROLE_LABELS,
+} from "./ui";
+
+/* ================= CONFIG ================= */
+
+const ROLE_KEYS = ["customer", "staff", "manager", "admin"];
+
+const ROLE_TONE = {
+    customer: "gray",
+    staff: "blue",
+    manager: "amber",
+    admin: "orange",
+};
+
+const ROLE_ICON = {
+    customer: UserRound,
+    staff: UserCheck,
+    manager: UserCog,
+    admin: Crown,
+};
+
+const isLocked = (u) =>
+    u.locked_until && new Date(u.locked_until) > new Date();
+
+const ACTIONS = {
+    "status:off": {
+        label: "ระงับบัญชี",
+        type: "danger",
+        title: "ระงับบัญชีนี้?",
+        text: (n) =>
+            `${n} จะถูกออกจากระบบทุกอุปกรณ์ทันที และจะเห็นป้ายแจ้งเตือนว่าบัญชีถูกระงับ`,
+        done: "ระงับบัญชีเรียบร้อย",
+        run: (id) => adminSetStatusAPI(id, false),
+    },
+
+    "status:on": {
+        label: "เปิดใช้งานบัญชี",
+        type: "warning",
+        title: "เปิดใช้งานบัญชีอีกครั้ง?",
+        text: (n) => `${n} จะกลับมาเข้าสู่ระบบได้ตามปกติ`,
+        done: "เปิดใช้งานบัญชีเรียบร้อย",
+        run: (id) => adminSetStatusAPI(id, true),
+    },
+
+    unlock: {
+        label: "ปลดล็อก",
+        type: "warning",
+        title: "ปลดล็อกบัญชี?",
+        text: (n) => `ล้างการล็อกและจำนวนครั้งที่กรอกรหัสผ่านผิดของ ${n}`,
+        done: "ปลดล็อกบัญชีเรียบร้อย",
+        run: (id) => adminUnlockAPI(id),
+    },
+};
+
+const getAction = (key) => {
+    if (key.startsWith("role:")) {
+        const role = key.slice(5);
+
+        if (!ROLE_KEYS.includes(role)) return null;
+
+        const demote = role === "customer";
+        const name = ROLE_LABELS[role];
+
+        return {
+            label: demote ? "ถอนสิทธิ์หลังบ้าน" : `เปลี่ยนเป็น${name}`,
+            type: demote ? "danger" : "warning",
+            title: `เปลี่ยนบทบาทเป็น${name}?`,
+            text: (n) =>
+                demote
+                    ? `${n} จะกลายเป็นลูกค้าธรรมดาและเข้าหลังบ้านไม่ได้อีก`
+                    : `${n} จะเข้าหลังบ้านได้ตามสิทธิ์ของบทบาท${name} (ต้องเปิด MFA ก่อน) การกระทำนี้จะถูกบันทึกประวัติ`,
+            done: `เปลี่ยนบทบาทเป็น${name}เรียบร้อย`,
+            run: (id) => adminSetRoleAPI(id, role),
+        };
+    }
+
+    return ACTIONS[key] || null;
+};
+
+/* ================= HELPERS ================= */
+
+function Avatar({ name, size = "md" }) {
+    const initial = (name || "U").trim().charAt(0).toUpperCase();
+
     return (
-        <div className="flex flex-wrap gap-1.5">
-            <Badge tone={u.is_active ? "green" : "red"}>{u.is_active ? "ใช้งานอยู่" : "ถูกระงับ"}</Badge>
-            {isLocked(u) && <Badge tone="red">ถูกล็อก</Badge>}
-            {!u.email_verified_at && <Badge tone="amber">ยังไม่ยืนยันอีเมล</Badge>}
-            {u.mfa_enabled && <Badge tone="blue">MFA</Badge>}
+        <div className={`flex shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 font-extrabold text-white shadow-lg shadow-orange-500/15 ${
+            size === "lg" ? "h-16 w-16 text-2xl" : "h-11 w-11 text-sm"
+        }`}>
+            {initial}
         </div>
     );
 }
 
-/* ---------------- หน้าต่างจัดการผู้ใช้ ---------------- */
+function StatusChip({ children, color = "gray", icon: Icon }) {
+    const colors = {
+        green: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+        red: "bg-red-50 text-red-600 ring-red-100",
+        amber: "bg-amber-50 text-amber-700 ring-amber-100",
+        blue: "bg-blue-50 text-blue-700 ring-blue-100",
+        gray: "bg-slate-100 text-slate-600 ring-slate-200",
+    };
+
+    return (
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset ${colors[color]}`}>
+            {Icon && <Icon size={11} />}
+            {children}
+        </span>
+    );
+}
+
+function UserBadges({ u }) {
+    return (
+        <div className="flex flex-wrap gap-1.5">
+            <StatusChip
+                color={u.is_active ? "green" : "red"}
+                icon={u.is_active ? CheckCircle2 : Ban}
+            >
+                {u.is_active ? "ใช้งานอยู่" : "ถูกระงับ"}
+            </StatusChip>
+
+            {isLocked(u) && (
+                <StatusChip color="red" icon={Lock}>
+                    ถูกล็อก
+                </StatusChip>
+            )}
+
+            {!u.email_verified_at && (
+                <StatusChip color="amber" icon={Mail}>
+                    ยังไม่ยืนยันอีเมล
+                </StatusChip>
+            )}
+
+            {u.mfa_enabled && (
+                <StatusChip color="blue" icon={ShieldCheck}>
+                    MFA
+                </StatusChip>
+            )}
+        </div>
+    );
+}
+
+/* ================= USER MODAL ================= */
+
 function UserModal({ userId, me, onClose, onChanged }) {
     const [detail, setDetail] = useState(null);
-    const [pending, setPending] = useState(null); // { kind, value, text }
+    const [loadError, setLoadError] = useState("");
+    const [dialog, setDialog] = useState(null);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
+    const [roleDraft, setRoleDraft] = useState("");
+    const [loading, setLoading] = useState(true);
+
     const closeRef = useRef(null);
 
-    const load = useCallback(() => {
-        adminUserAPI(userId).then(setDetail).catch((e) => setError(apiError(e)));
+    const load = useCallback(async () => {
+        setLoading(true);
+        setLoadError("");
+
+        try {
+            const result = await adminUserAPI(userId);
+            setDetail(result);
+            setRoleDraft(result?.user?.role || "");
+        } catch (e) {
+            setLoadError(apiError(e));
+        } finally {
+            setLoading(false);
+        }
     }, [userId]);
-    useEffect(load, [load]);
+
+    useEffect(() => {
+        load();
+    }, [load]);
 
     useEffect(() => {
         closeRef.current?.focus();
-        const onKey = (e) => e.key === "Escape" && onClose();
-        document.addEventListener("keydown", onKey);
+
         const prev = document.body.style.overflow;
         document.body.style.overflow = "hidden";
-        return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-    }, [onClose]);
+
+        return () => {
+            document.body.style.overflow = prev;
+        };
+    }, []);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === "Escape" && !dialog) onClose();
+        };
+
+        document.addEventListener("keydown", onKey);
+
+        return () => document.removeEventListener("keydown", onKey);
+    }, [dialog, onClose]);
 
     const u = detail?.user;
-    const self = u && u.id === me.id;
+    const self = !!u && u.id === me.id;
 
-    const run = async () => {
-        if (!pending || busy) return;
+    const act = dialog?.kind === "confirm"
+        ? getAction(dialog.key)
+        : null;
+
+    const confirm = async () => {
+        if (!act || busy || !u) return;
+
         setBusy(true);
-        setError("");
+
         try {
-            if (pending.kind === "role") await adminSetRoleAPI(u.id, pending.value);
-            if (pending.kind === "status") await adminSetStatusAPI(u.id, pending.value);
-            if (pending.kind === "unlock") await adminUnlockAPI(u.id);
-            setPending(null);
-            load();
+            await act.run(u.id);
+
+            setDialog({
+                kind: "result",
+                type: "success",
+                title: act.done,
+                autoCloseMs: 2800,
+                message: `บัญชีของ ${u.full_name} ถูกอัปเดตแล้ว และบันทึกลงประวัติการกระทำ`,
+            });
+
+            await load();
             onChanged();
         } catch (e) {
-            setError(apiError(e));
+            setDialog({
+                kind: "result",
+                type: "error",
+                title: "ดำเนินการไม่สำเร็จ",
+                message: apiError(e),
+            });
         } finally {
             setBusy(false);
         }
     };
 
-    const Action = ({ kind, value, text, children, danger }) => (
+    const cancel = () => {
+        setDialog({
+            kind: "result",
+            type: "info",
+            title: "ยกเลิกการดำเนินการแล้ว",
+            autoCloseMs: 1600,
+            message: "ไม่มีการเปลี่ยนแปลงใด ๆ กับบัญชีนี้",
+        });
+    };
+
+    const actionBtn = (key, danger = false, icon = null) => (
         <button
-            type="button" disabled={self && kind !== "unlock"} onClick={() => setPending({ kind, value, text })}
-            className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                danger ? "border-red-200 text-red-600 hover:bg-red-50" : "border-gray-200 text-gray-700 hover:bg-gray-50"
+            type="button"
+            disabled={self && key !== "unlock"}
+            onClick={() => setDialog({ kind: "confirm", key })}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+                danger
+                    ? "border-red-100 bg-red-50 text-red-600 hover:bg-red-100"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600"
             }`}
         >
-            {children}
+            {icon}
+            {ACTIONS[key].label}
         </button>
     );
 
     return createPortal(
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-            <div role="dialog" aria-modal="true" aria-label="จัดการผู้ใช้" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl">
-                <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                        <h2 className="truncate text-xl font-bold">{u?.full_name || "..."}</h2>
-                        <p className="truncate text-sm text-gray-400">{u?.email}</p>
-                    </div>
-                    <button ref={closeRef} onClick={onClose} aria-label="ปิด" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-gray-100"><X size={18} /></button>
-                </div>
+        <>
+            <div
+                className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+                onMouseDown={(e) =>
+                    e.target === e.currentTarget && !dialog && onClose()
+                }
+            >
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="จัดการผู้ใช้"
+                    className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-t-[30px] border border-white/50 bg-[#f8fafc] shadow-2xl sm:rounded-[30px]"
+                >
+                    {/* Modal Header */}
+                    <div className="relative overflow-hidden bg-[#172337] px-6 py-7 text-white sm:px-8">
+                        <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
 
-                {!u && !error && <Spinner />}
-                {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600" role="alert">{error}</p>}
-
-                {u && (
-                    <>
-                        <div className="mt-4"><UserBadges u={u} /></div>
-                        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                            <div><dt className="text-gray-400">บทบาท</dt><dd className="font-medium">{ROLE_LABEL[u.role] || u.role}</dd></div>
-                            <div><dt className="text-gray-400">เบอร์โทร</dt><dd className="font-medium">{u.phone || "—"}</dd></div>
-                            <div><dt className="text-gray-400">สมัครเมื่อ</dt><dd className="font-medium">{fmtDate(u.created_at)}</dd></div>
-                            <div><dt className="text-gray-400">ยืนยันอีเมลเมื่อ</dt><dd className="font-medium">{fmtDate(u.email_verified_at)}</dd></div>
-                        </dl>
-
-                        <div className="mt-6 border-t border-gray-100 pt-5">
-                            <p className="mb-3 text-sm font-semibold">การจัดการ</p>
-                            {self && <p className="mb-3 text-xs text-gray-400">นี่คือบัญชีของคุณ จึงเปลี่ยนบทบาทหรือระงับตัวเองไม่ได้</p>}
-                            <div className="flex flex-wrap gap-2">
-                                {u.role === "admin"
-                                    ? <Action kind="role" value="customer" text="เปลี่ยนเป็นลูกค้า (ถอนสิทธิ์แอดมิน)" danger>ถอนสิทธิ์แอดมิน</Action>
-                                    : <Action kind="role" value="admin" text="ตั้งเป็นแอดมิน (ต้องเปิด MFA ก่อนจึงเข้าหลังบ้านได้)">ตั้งเป็นแอดมิน</Action>}
-                                {u.is_active
-                                    ? <Action kind="status" value={false} text="ระงับบัญชี ผู้ใช้จะถูกออกจากระบบทุกอุปกรณ์ทันที" danger>ระงับบัญชี</Action>
-                                    : <Action kind="status" value={true} text="เปิดใช้งานบัญชีอีกครั้ง">เปิดใช้งานบัญชี</Action>}
-                                {(isLocked(u) || u.failed_login_count > 0) && (
-                                    <Action kind="unlock" text="ปลดล็อกและล้างจำนวนครั้งที่กรอกผิด"><Lock size={14} className="mr-1.5 inline" />ปลดล็อก</Action>
+                        <div className="relative flex items-start justify-between gap-4">
+                            <div className="flex min-w-0 items-center gap-4">
+                                {u ? (
+                                    <Avatar name={u.full_name} size="lg" />
+                                ) : (
+                                    <div className="h-16 w-16 animate-pulse rounded-2xl bg-white/10" />
                                 )}
+
+                                <div className="min-w-0">
+                                    <div className="mb-2 flex items-center gap-2">
+                                        <ShieldCheck size={14} className="text-orange-300" />
+                                        <span className="text-[10px] font-bold tracking-[2px] text-orange-200">
+                                            USER MANAGEMENT
+                                        </span>
+                                    </div>
+
+                                    <h2 className="truncate text-lg font-extrabold sm:text-xl">
+                                        {u?.full_name || "กำลังโหลดข้อมูล..."}
+                                    </h2>
+
+                                    <p className="mt-1 truncate text-xs text-slate-300">
+                                        {u?.email || "Please wait"}
+                                    </p>
+                                </div>
                             </div>
 
-                            {pending && (
-                                <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50 p-4" role="alert">
-                                    <p className="text-sm font-medium text-orange-900">ยืนยันการดำเนินการ: {pending.text}</p>
-                                    <div className="mt-3 flex gap-2">
-                                        <button onClick={run} disabled={busy} className="rounded-xl bg-orange-500 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-60">{busy ? "กำลังดำเนินการ..." : "ยืนยัน"}</button>
-                                        <button onClick={() => setPending(null)} disabled={busy} className="rounded-xl px-4 py-2 text-sm text-gray-500 hover:bg-white">ยกเลิก</button>
-                                    </div>
-                                </div>
-                            )}
+                            <button
+                                ref={closeRef}
+                                type="button"
+                                onClick={onClose}
+                                aria-label="ปิด"
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/10 text-white transition hover:bg-white/20"
+                            >
+                                <X size={19} />
+                            </button>
                         </div>
+                    </div>
 
-                        <div className="mt-6 border-t border-gray-100 pt-5">
-                            <p className="mb-3 text-sm font-semibold">ประวัติล่าสุดของบัญชีนี้</p>
-                            {detail.history.length === 0 && <p className="text-sm text-gray-400">ยังไม่มีประวัติ</p>}
-                            <ul className="space-y-2.5">
-                                {detail.history.map((h) => (
-                                    <li key={h.id} className="rounded-xl bg-gray-50 px-3.5 py-2.5 text-sm">
-                                        <p className="font-medium">{describeLog(h)}</p>
-                                        <p className="text-xs text-gray-400">โดย {h.actor?.email || "ไม่ทราบ"} · {fmtDate(h.created_at)}</p>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    </>
-                )}
+                    <div className="space-y-5 p-5 sm:p-8">
+
+                        {loading && !u && (
+                            <div className="rounded-2xl bg-white p-8">
+                                <Spinner />
+                            </div>
+                        )}
+
+                        {loadError && (
+                            <div className="rounded-2xl border border-red-100 bg-red-50 p-5">
+                                <div className="flex items-center gap-2 font-bold text-red-600">
+                                    <CircleAlert size={18} />
+                                    โหลดข้อมูลไม่สำเร็จ
+                                </div>
+                                <p className="mt-2 text-sm text-red-500">{loadError}</p>
+                                <button
+                                    onClick={load}
+                                    className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-red-600"
+                                >
+                                    <RefreshCw size={15} />
+                                    ลองอีกครั้ง
+                                </button>
+                            </div>
+                        )}
+
+                        {u && (
+                            <>
+                                {/* Status */}
+                                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                    <div className="mb-4 flex items-center gap-2">
+                                        <ShieldCheck size={18} className="text-orange-500" />
+                                        <h3 className="text-sm font-extrabold text-slate-800">
+                                            สถานะบัญชี
+                                        </h3>
+                                    </div>
+
+                                    <UserBadges u={u} />
+                                </section>
+
+                                {/* Information */}
+                                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                    <div className="mb-5 flex items-center gap-2">
+                                        <UserRound size={18} className="text-orange-500" />
+                                        <h3 className="text-sm font-extrabold text-slate-800">
+                                            ข้อมูลผู้ใช้งาน
+                                        </h3>
+                                    </div>
+
+                                    <div className="grid gap-5 sm:grid-cols-2">
+                                        {[
+                                            {
+                                                label: "บทบาท",
+                                                value: ROLE_LABELS[u.role] || u.role,
+                                                icon: Crown,
+                                            },
+                                            {
+                                                label: "เบอร์โทรศัพท์",
+                                                value: u.phone || "ไม่ได้ระบุ",
+                                                icon: Phone,
+                                            },
+                                            {
+                                                label: "วันที่สมัคร",
+                                                value: fmtDate(u.created_at),
+                                                icon: CalendarDays,
+                                            },
+                                            {
+                                                label: "ยืนยันอีเมลเมื่อ",
+                                                value: fmtDate(u.email_verified_at),
+                                                icon: MailCheck,
+                                            },
+                                        ].map((item) => {
+                                            const Icon = item.icon;
+
+                                            return (
+                                                <div key={item.label} className="flex items-start gap-3">
+                                                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-50 text-slate-500">
+                                                        <Icon size={16} />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="text-[11px] font-medium text-slate-400">
+                                                            {item.label}
+                                                        </p>
+                                                        <p className="mt-1 break-words text-sm font-bold text-slate-700">
+                                                            {item.value}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </section>
+
+                                {/* Role */}
+                                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                    <div className="mb-4 flex items-center gap-2">
+                                        <Crown size={18} className="text-orange-500" />
+                                        <h3 className="text-sm font-extrabold text-slate-800">
+                                            จัดการบทบาท
+                                        </h3>
+                                    </div>
+
+                                    <div className="flex flex-col gap-3 sm:flex-row">
+                                        <select
+                                            value={roleDraft}
+                                            onChange={(e) => setRoleDraft(e.target.value)}
+                                            disabled={self}
+                                            aria-label="เลือกบทบาท"
+                                            className="h-12 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-700 outline-none transition focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100 disabled:opacity-50"
+                                        >
+                                            {ROLE_KEYS.map((r) => (
+                                                <option key={r} value={r}>
+                                                    {ROLE_LABELS[r]}
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <button
+                                            type="button"
+                                            disabled={self || !roleDraft || roleDraft === u.role}
+                                            onClick={() =>
+                                                setDialog({
+                                                    kind: "confirm",
+                                                    key: `role:${roleDraft}`,
+                                                })
+                                            }
+                                            className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 text-sm font-bold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-40"
+                                        >
+                                            <RefreshCw size={16} />
+                                            เปลี่ยนบทบาท
+                                        </button>
+                                    </div>
+
+                                    {self && (
+                                        <p className="mt-3 text-xs text-amber-600">
+                                            ไม่สามารถเปลี่ยนบทบาทของบัญชีตัวเองได้
+                                        </p>
+                                    )}
+                                </section>
+
+                                {/* Account Actions */}
+                                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                    <div className="mb-4 flex items-center gap-2">
+                                        <KeyRound size={18} className="text-orange-500" />
+                                        <h3 className="text-sm font-extrabold text-slate-800">
+                                            การจัดการบัญชี
+                                        </h3>
+                                    </div>
+
+                                    {self && (
+                                        <p className="mb-4 text-xs text-slate-400">
+                                            นี่คือบัญชีของคุณ จึงไม่สามารถระงับหรือเปลี่ยนบทบาทตัวเองได้
+                                        </p>
+                                    )}
+
+                                    <div className="flex flex-wrap gap-2">
+                                        {u.is_active
+                                            ? actionBtn("status:off", true, <Ban size={15} />)
+                                            : actionBtn("status:on", false, <CheckCircle2 size={15} />)
+                                        }
+
+                                        {(isLocked(u) || u.failed_login_count > 0) &&
+                                            actionBtn("unlock", false, <Lock size={15} />)
+                                        }
+                                    </div>
+                                </section>
+
+                                {/* History */}
+                                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                                    <div className="mb-5 flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-2">
+                                            <History size={18} className="text-orange-500" />
+                                            <h3 className="text-sm font-extrabold text-slate-800">
+                                                ประวัติการกระทำ
+                                            </h3>
+                                        </div>
+
+                                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                                            ล่าสุด
+                                        </span>
+                                    </div>
+
+                                    {!detail.history?.length ? (
+                                        <div className="py-7 text-center">
+                                            <History size={28} className="mx-auto text-slate-200" />
+                                            <p className="mt-3 text-sm text-slate-400">
+                                                ยังไม่มีประวัติการกระทำ
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <div className="relative space-y-4 before:absolute before:bottom-3 before:left-[15px] before:top-3 before:w-px before:bg-slate-100">
+                                            {detail.history.map((h) => (
+                                                <div key={h.id} className="relative flex gap-3">
+                                                    <div className="relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-full border-4 border-white bg-orange-50 text-orange-500">
+                                                        <Clock3 size={13} />
+                                                    </div>
+
+                                                    <div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3">
+                                                        <p className="text-xs font-bold leading-6 text-slate-700">
+                                                            {describeLog(h)}
+                                                        </p>
+                                                        <p className="mt-1 break-words text-[10px] leading-5 text-slate-400">
+                                                            โดย {h.actor?.email || "ไม่ทราบ"} · {fmtDate(h.created_at)}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </section>
+                            </>
+                        )}
+                    </div>
+
+                    <div className="border-t border-slate-100 bg-white px-5 py-4 sm:px-8">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="w-full rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600"
+                        >
+                            ปิดหน้าต่าง
+                        </button>
+                    </div>
+                </div>
             </div>
-        </div>,
+
+            {act && u && (
+                <NoticeModal
+                    type={act.type}
+                    title={act.title}
+                    message={act.text(u.full_name)}
+                    confirmLabel={act.label}
+                    cancelLabel="ยกเลิก"
+                    busy={busy}
+                    onConfirm={confirm}
+                    onCancel={cancel}
+                />
+            )}
+
+            {dialog?.kind === "result" && (
+                <NoticeModal
+                    type={dialog.type}
+                    title={dialog.title}
+                    message={dialog.message}
+                    confirmLabel="ตกลง"
+                    autoCloseMs={dialog.autoCloseMs}
+                    onConfirm={() => setDialog(null)}
+                />
+            )}
+        </>,
         document.body
     );
 }
 
-/* ---------------- หน้ารายชื่อผู้ใช้ ---------------- */
+/* ================= MAIN PAGE ================= */
+
 export default function AdminUsers() {
     const { user: me } = useOutletContext();
-    const [filters, setFilters] = useState({ q: "", role: "", status: "" });
+
+    const [filters, setFilters] = useState({
+        q: "",
+        role: "",
+        status: "",
+    });
+
     const [debouncedQ, setDebouncedQ] = useState("");
     const [page, setPage] = useState(1);
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [selected, setSelected] = useState(null);
+    const [loading, setLoading] = useState(true);
+
     const closeModal = useCallback(() => setSelected(null), []);
 
     useEffect(() => {
-        const t = setTimeout(() => { setDebouncedQ(filters.q); setPage(1); }, 400);
+        const t = setTimeout(() => {
+            setDebouncedQ(filters.q);
+            setPage(1);
+        }, 400);
+
         return () => clearTimeout(t);
     }, [filters.q]);
 
-    const load = useCallback(() => {
+    const load = useCallback(async () => {
+        setLoading(true);
         setError("");
-        adminUsersAPI({ q: debouncedQ || undefined, role: filters.role || undefined, status: filters.status || undefined, page, pageSize: 20 })
-            .then(setData)
-            .catch((e) => setError(apiError(e)));
-    }, [debouncedQ, filters.role, filters.status, page]);
-    useEffect(load, [load]);
 
-    const setFilter = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); if (k !== "q") setPage(1); };
-    const selectCls = "h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-4 focus:ring-orange-100";
+        try {
+            const result = await adminUsersAPI({
+                q: debouncedQ || undefined,
+                role: filters.role || undefined,
+                status: filters.status || undefined,
+                page,
+                pageSize: 20,
+            });
+
+            setData(result);
+        } catch (e) {
+            setError(apiError(e));
+        } finally {
+            setLoading(false);
+        }
+    }, [debouncedQ, filters.role, filters.status, page]);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    const setFilter = (key) => (e) => {
+        setFilters((f) => ({
+            ...f,
+            [key]: e.target.value,
+        }));
+
+        if (key !== "q") setPage(1);
+    };
+
+    const selectCls =
+        "h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-100";
 
     return (
-        <div>
-            <h1 className="text-2xl font-bold">จัดการผู้ใช้</h1>
-            <p className="mt-1 text-sm text-gray-400">ค้นหา ระงับบัญชี ปลดล็อก และจัดการบทบาท ทุกการกระทำถูกบันทึกประวัติ</p>
+        <div className="min-h-full space-y-7 pb-10">
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                <div className="relative flex-1">
-                    <Search size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                        value={filters.q} onChange={setFilter("q")} maxLength={50} aria-label="ค้นหาผู้ใช้"
-                        placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร"
-                        className="h-11 w-full rounded-xl border border-gray-200 bg-white pl-11 pr-4 text-sm outline-none focus:border-orange-400 focus:ring-4 focus:ring-orange-100"
-                    />
+            {/* ================= HEADER ================= */}
+
+            <section className="relative overflow-hidden rounded-[28px] bg-[#172337] p-6 shadow-xl shadow-slate-900/10 sm:p-8">
+                <div className="absolute -right-16 -top-28 h-72 w-72 rounded-full bg-orange-500/20 blur-[80px]" />
+                <div className="absolute inset-0 opacity-[0.05]"
+                    style={{
+                        backgroundImage: "radial-gradient(#fff 1px, transparent 1px)",
+                        backgroundSize: "22px 22px",
+                    }}
+                />
+
+                <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+                    <div>
+                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.07] px-3 py-1.5 text-[10px] font-bold tracking-[1.5px] text-orange-200">
+                            <Users size={13} />
+                            USER MANAGEMENT
+                        </div>
+
+                        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                            จัดการผู้ใช้งาน
+                        </h1>
+
+                        <p className="mt-3 max-w-xl text-sm leading-7 text-slate-300">
+                            จัดการบัญชีผู้ใช้ ตรวจสอบสถานะ และกำหนดสิทธิ์การเข้าถึงระบบอย่างปลอดภัย
+                        </p>
+                    </div>
+
+                    <div className="flex h-[76px] shrink-0 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.07] px-5 backdrop-blur-md">
+                        <div className="grid h-12 w-12 place-items-center rounded-xl bg-orange-500 text-white">
+                            <UserRound size={23} />
+                        </div>
+                        <div>
+                            <p className="text-[10px] font-bold tracking-widest text-slate-400">
+                                TOTAL RESULTS
+                            </p>
+                            <p className="mt-1 text-2xl font-extrabold text-white">
+                                {data ? Number(data.total || 0).toLocaleString("th-TH") : "—"}
+                            </p>
+                        </div>
+                    </div>
                 </div>
-                <select value={filters.role} onChange={setFilter("role")} className={selectCls} aria-label="กรองตามบทบาท">
-                    <option value="">ทุกบทบาท</option>
-                    <option value="customer">ลูกค้า</option>
-                    <option value="admin">แอดมิน</option>
-                </select>
-                <select value={filters.status} onChange={setFilter("status")} className={selectCls} aria-label="กรองตามสถานะ">
-                    <option value="">ทุกสถานะ</option>
-                    <option value="active">ใช้งานอยู่</option>
-                    <option value="inactive">ถูกระงับ</option>
-                    <option value="locked">ถูกล็อก</option>
-                    <option value="unverified">ยังไม่ยืนยันอีเมล</option>
-                </select>
-            </div>
+            </section>
 
-            {error && <p className="mt-4 rounded-xl bg-red-50 p-4 text-sm text-red-600" role="alert">{error}</p>}
+            {/* ================= FILTERS ================= */}
 
-            <div className="mt-5 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-                {!data && !error && <Spinner />}
-                {data && (
+            <section className="rounded-[24px] border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
+                <div className="mb-5 flex items-center gap-2">
+                    <div className="grid h-9 w-9 place-items-center rounded-xl bg-orange-50 text-orange-500">
+                        <SlidersHorizontal size={17} />
+                    </div>
+
+                    <div>
+                        <h2 className="text-sm font-extrabold text-slate-800">
+                            ค้นหาและกรองข้อมูล
+                        </h2>
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                            ค้นหาจากชื่อ อีเมล หรือเบอร์โทรศัพท์
+                        </p>
+                    </div>
+                </div>
+
+                <div className="grid gap-3 lg:grid-cols-[1fr_190px_190px]">
+                    <div className="relative">
+                        <Search
+                            size={18}
+                            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+
+                        <input
+                            value={filters.q}
+                            onChange={setFilter("q")}
+                            maxLength={50}
+                            aria-label="ค้นหาผู้ใช้"
+                            placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร..."
+                            className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
+                        />
+                    </div>
+
+                    <select
+                        value={filters.role}
+                        onChange={setFilter("role")}
+                        className={selectCls}
+                        aria-label="กรองตามบทบาท"
+                    >
+                        <option value="">ทุกบทบาท</option>
+                        {ROLE_KEYS.map((r) => (
+                            <option key={r} value={r}>
+                                {ROLE_LABELS[r]}
+                            </option>
+                        ))}
+                    </select>
+
+                    <select
+                        value={filters.status}
+                        onChange={setFilter("status")}
+                        className={selectCls}
+                        aria-label="กรองตามสถานะ"
+                    >
+                        <option value="">ทุกสถานะ</option>
+                        <option value="active">ใช้งานอยู่</option>
+                        <option value="inactive">ถูกระงับ</option>
+                        <option value="locked">ถูกล็อก</option>
+                        <option value="unverified">ยังไม่ยืนยันอีเมล</option>
+                    </select>
+                </div>
+
+                {(filters.q || filters.role || filters.status) && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-slate-400">ตัวกรองที่ใช้:</span>
+
+                        {filters.q && (
+                            <StatusChip color="orange">
+                                ค้นหา: {filters.q}
+                            </StatusChip>
+                        )}
+
+                        {filters.role && (
+                            <StatusChip color="blue">
+                                {ROLE_LABELS[filters.role]}
+                            </StatusChip>
+                        )}
+
+                        {filters.status && (
+                            <StatusChip color="amber">
+                                {filters.status}
+                            </StatusChip>
+                        )}
+
+                        <button
+                            onClick={() => {
+                                setFilters({ q: "", role: "", status: "" });
+                                setDebouncedQ("");
+                                setPage(1);
+                            }}
+                            className="ml-auto text-xs font-bold text-orange-500 hover:text-orange-600"
+                        >
+                            ล้างตัวกรอง
+                        </button>
+                    </div>
+                )}
+            </section>
+
+            {/* ================= TABLE ================= */}
+
+            <section className="overflow-hidden rounded-[24px] border border-slate-100 bg-white shadow-sm">
+
+                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+                    <div>
+                        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-800">
+                            <Users size={19} className="text-orange-500" />
+                            รายชื่อผู้ใช้งาน
+                        </h2>
+                        <p className="mt-1 text-xs text-slate-400">
+                            จัดการข้อมูลและสิทธิ์ของบัญชีแต่ละรายการ
+                        </p>
+                    </div>
+
+                    <div className="inline-flex w-fit items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+                        <ActivityIcon />
+                        {loading ? "กำลังโหลด..." : "ข้อมูลผู้ใช้งาน"}
+                    </div>
+                </div>
+
+                {error && (
+                    <div className="m-5 flex flex-col gap-3 rounded-xl border border-red-100 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-red-600">{error}</p>
+                        <button
+                            onClick={load}
+                            className="inline-flex items-center gap-2 text-sm font-bold text-red-600"
+                        >
+                            <RefreshCw size={15} />
+                            ลองอีกครั้ง
+                        </button>
+                    </div>
+                )}
+
+                {loading && !data ? (
+                    <div className="p-10">
+                        <Spinner />
+                    </div>
+                ) : data ? (
                     <>
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[640px] text-left text-sm">
-                                <thead className="bg-gray-50 text-xs text-gray-500">
-                                    <tr>
-                                        <th className="px-4 py-3 font-medium">ผู้ใช้</th>
-                                        <th className="px-4 py-3 font-medium">บทบาท</th>
-                                        <th className="px-4 py-3 font-medium">สถานะ</th>
-                                        <th className="hidden px-4 py-3 font-medium lg:table-cell">สมัครเมื่อ</th>
-                                        <th className="px-4 py-3" />
+                            <table className="w-full min-w-[760px] text-left text-sm">
+                                <thead>
+                                    <tr className="bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        <th className="px-6 py-4">ผู้ใช้งาน</th>
+                                        <th className="px-5 py-4">บทบาท</th>
+                                        <th className="px-5 py-4">สถานะบัญชี</th>
+                                        <th className="px-5 py-4">วันที่สมัคร</th>
+                                        <th className="px-5 py-4 text-right">จัดการ</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-gray-100">
-                                    {data.users.map((u) => (
-                                        <tr key={u.id} className="hover:bg-gray-50/60">
-                                            <td className="px-4 py-3.5">
-                                                <p className="font-medium">{u.full_name}{u.id === me.id && <span className="ml-2 text-xs text-orange-500">(คุณ)</span>}</p>
-                                                <p className="text-xs text-gray-400">{u.email}</p>
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <Badge tone={u.role === "admin" ? "orange" : "gray"}>
-                                                    {u.role === "admin" && <ShieldCheck size={12} className="mr-1" />}{ROLE_LABEL[u.role] || u.role}
-                                                </Badge>
-                                            </td>
-                                            <td className="px-4 py-3.5"><UserBadges u={u} /></td>
-                                            <td className="hidden px-4 py-3.5 text-gray-500 lg:table-cell">{fmtDate(u.created_at)}</td>
-                                            <td className="px-4 py-3.5 text-right">
-                                                <button onClick={() => setSelected(u.id)} className="rounded-lg border border-gray-200 px-3.5 py-2 text-xs font-semibold hover:border-orange-300 hover:text-orange-600">จัดการ</button>
+
+                                <tbody className="divide-y divide-slate-100">
+                                    {data.users.map((u) => {
+                                        const RoleIcon = ROLE_ICON[u.role] || UserRound;
+
+                                        return (
+                                            <tr
+                                                key={u.id}
+                                                className="group transition-colors hover:bg-orange-50/30"
+                                            >
+                                                <td className="px-6 py-4">
+                                                    <div className="flex items-center gap-3">
+                                                        <Avatar name={u.full_name} />
+
+                                                        <div className="min-w-0">
+                                                            <p className="flex flex-wrap items-center gap-2 font-bold text-slate-800">
+                                                                <span className="max-w-[220px] truncate">
+                                                                    {u.full_name}
+                                                                </span>
+
+                                                                {u.id === me.id && (
+                                                                    <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] font-bold text-orange-600">
+                                                                        คุณ
+                                                                    </span>
+                                                                )}
+                                                            </p>
+
+                                                            <p className="mt-1 max-w-[240px] truncate text-xs text-slate-400">
+                                                                {u.email}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                <td className="px-5 py-4">
+                                                    <Badge tone={ROLE_TONE[u.role] || "gray"}>
+                                                        <RoleIcon size={12} className="mr-1 inline" />
+                                                        {ROLE_LABELS[u.role] || u.role}
+                                                    </Badge>
+                                                </td>
+
+                                                <td className="px-5 py-4">
+                                                    <UserBadges u={u} />
+                                                </td>
+
+                                                <td className="px-5 py-4 whitespace-nowrap text-xs font-medium text-slate-500">
+                                                    {fmtDate(u.created_at)}
+                                                </td>
+
+                                                <td className="px-5 py-4 text-right">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelected(u.id)}
+                                                        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-600 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600"
+                                                    >
+                                                        จัดการ
+                                                        <ChevronRight size={14} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+
+                                    {data.users.length === 0 && (
+                                        <tr>
+                                            <td colSpan={5} className="px-6 py-20 text-center">
+                                                <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-slate-50 text-slate-300">
+                                                    <Search size={28} />
+                                                </div>
+
+                                                <p className="mt-4 font-bold text-slate-700">
+                                                    ไม่พบผู้ใช้งาน
+                                                </p>
+
+                                                <p className="mt-1 text-xs text-slate-400">
+                                                    ลองเปลี่ยนคำค้นหาหรือตัวกรองอีกครั้ง
+                                                </p>
                                             </td>
                                         </tr>
-                                    ))}
-                                    {data.users.length === 0 && (
-                                        <tr><td colSpan={5} className="px-4 py-14 text-center text-gray-400">ไม่พบผู้ใช้ที่ตรงกับเงื่อนไข</td></tr>
                                     )}
                                 </tbody>
                             </table>
                         </div>
-                        <Pager page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} />
-                    </>
-                )}
-            </div>
 
-            {selected && <UserModal userId={selected} me={me} onClose={closeModal} onChanged={load} />}
+                        <div className="border-t border-slate-100">
+                            <Pager
+                                page={data.page}
+                                pageSize={data.pageSize}
+                                total={data.total}
+                                onChange={setPage}
+                            />
+                        </div>
+                    </>
+                ) : null}
+            </section>
+
+            {/* ================= MODAL ================= */}
+
+            {selected && (
+                <UserModal
+                    userId={selected}
+                    me={me}
+                    onClose={closeModal}
+                    onChanged={load}
+                />
+            )}
         </div>
     );
+}
+
+function ActivityIcon() {
+    return <Sparkles size={14} className="text-orange-400" />;
 }

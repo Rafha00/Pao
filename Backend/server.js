@@ -7,6 +7,7 @@ import authRoutes from "./Router/authRoutes.js";
 import userRoutes from "./Router/userRoutes.js";
 import mfaRoutes from "./Router/mfaRoutes.js"
 import adminRoutes from "./Router/adminRoutes.js";
+import productRoutes from "./Router/productRoutes.js";
 
 dotenv.config();
 
@@ -30,6 +31,10 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/auth/mfa", mfaRoutes)
 app.use("/api/admin", adminRoutes);
+app.use("/api/admin/products", adminRoutes);
+app.use("/api/products", productRoutes);
+
+
 // Home
 app.get("/", (req, res) => {
     res.json({

@@ -1,9 +1,10 @@
 import supabase from "../config/supabase.js";
 import { logAudit } from "../utils/audit.js";
 import { loginFailLimiter } from "../middleware/loginLimiter.js";
+import { ALL_ROLES } from "../utils/permissions.js";
 
-// ปรับให้ตรงกับค่าใน enum user_role ของคุณ (ดูได้ด้วย: select enum_range(null::user_role);)
-const ROLES = ["customer", "admin"];
+// ต้องตรงกับค่าใน enum user_role (รัน 007_roles.sql ก่อน)
+const ROLES = ALL_ROLES;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USER_COLS =
     "id, email, full_name, phone, role, is_active, mfa_enabled, email_verified_at, locked_until, failed_login_count, created_at";
@@ -108,8 +109,8 @@ export const updateRole = async (req, res) => {
         const target = await findUser(id);
         if (!target) return res.status(404).json({ success: false, message: "ไม่พบผู้ใช้" });
         if (target.role === role) return res.json({ success: true, user: target });
-        if (role === "admin" && !target.email_verified_at)
-            return bad(res, "ต้องยืนยันอีเมลของบัญชีนี้ก่อน จึงจะตั้งเป็นแอดมินได้");
+        if (role !== "customer" && !target.email_verified_at)
+            return bad(res, "ต้องยืนยันอีเมลของบัญชีนี้ก่อน จึงจะตั้งเป็นบทบาทหลังบ้านได้");
 
         const { data, error } = await supabase
             .from("users")
