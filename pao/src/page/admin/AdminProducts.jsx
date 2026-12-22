@@ -52,7 +52,7 @@ function ProductForm({ productId, categories, canEdit, onClose, onSaved }) {
     const [images, setImages] = useState([]);
     const [saving, setSaving] = useState(false);
     const [uploading, setUploading] = useState(false);
-    const [notice, setNotice] = useState(null); // { type, title, message, autoCloseMs }
+    const [notice, setNotice] = useState(null);
     const [flow, setFlow] = useState(null);
     const initial = useRef(JSON.stringify(EMPTY));
     const fileRef = useRef(null);
@@ -72,19 +72,24 @@ function ProductForm({ productId, categories, canEdit, onClose, onSaved }) {
             .catch((e) => { setLoadError(apiError(e)); setLoading(false); });
     }, [productId]);
 
-    const reloadImages = () => adminProductAPI(id).then(({ product }) => setImages(product.images || [])).catch(() => {});
+    const reloadImages = useCallback(() => {
+        if (!id) return;
+        return adminProductAPI(id)
+            .then(({ product }) => setImages(product.images || []))
+            .catch(() => {});
+    }, [id]);
 
     const dirty = canEdit && JSON.stringify(form) !== initial.current;
     const locked = !!(flow || notice);
 
-    const requestClose = () => {
+    const requestClose = useCallback(() => {
         if (!dirty) return onClose();
         setFlow({
             type: "warning", title: "ละทิ้งการแก้ไข?", text: "การเปลี่ยนแปลงที่ยังไม่ได้บันทึกจะหายไป",
             confirmLabel: "ละทิ้ง", cancelText: "กลับไปแก้ไขต่อ", silentSuccess: true,
             run: async () => {}, onDone: onClose,
         });
-    };
+    }, [dirty, onClose]);
 
     useEffect(() => {
         closeRef.current?.focus();
@@ -92,34 +97,50 @@ function ProductForm({ productId, categories, canEdit, onClose, onSaved }) {
         document.body.style.overflow = "hidden";
         return () => { document.body.style.overflow = prev; };
     }, []);
+
     useEffect(() => {
-        const onKey = (e) => e.key === "Escape" && !locked && requestClose();
+        const onKey = (e) => {
+            if (e.key === "Escape" && !locked) requestClose();
+        };
         document.addEventListener("keydown", onKey);
         return () => document.removeEventListener("keydown", onKey);
-    });
+    }, [locked, requestClose]);
 
     const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
     const save = async (e) => {
         e.preventDefault();
         if (saving || !canEdit) return;
+
         const price = Number(form.price);
         const stock = Number(form.stock_qty);
         const weight = form.weight_grams === "" ? null : Number(form.weight_grams);
-        const err =
-            !form.name.trim() ? "กรุณากรอกชื่อสินค้า"
-            : form.price === "" || !Number.isFinite(price) || price < 0 ? "ราคาไม่ถูกต้อง"
-            : !Number.isInteger(stock) || stock < 0 ? "จำนวนสต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0"
-            : weight !== null && (!Number.isInteger(weight) || weight < 0) ? "น้ำหนักต้องเป็นจำนวนเต็ม (กรัม)"
-            : form.video_url && !/^https:\/\//i.test(form.video_url.trim()) ? "ลิงก์วิดีโอต้องขึ้นต้นด้วย https://"
-            : "";
+       const rawCategory = String(form.category_id ?? "").trim();
+const numericCategory = Number(rawCategory);
+const categoryId = Number.isInteger(numericCategory) && numericCategory > 0 ? numericCategory : rawCategory;
+
+const err =
+    !form.name.trim() ? "กรุณากรอกชื่อสินค้า"
+    : !rawCategory ? "กรุณาเลือกหมวดหมู่สินค้า"
+    : form.price === "" || !Number.isFinite(price) || price < 0 ? "ราคาไม่ถูกต้อง"
+    : !Number.isInteger(stock) || stock < 0 ? "จำนวนสต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0"
+    : weight !== null && (!Number.isInteger(weight) || weight < 0) ? "น้ำหนักต้องเป็นจำนวนเต็ม (กรัม)"
+    : form.video_url && !/^https:\/\//i.test(form.video_url.trim()) ? "ลิงก์วิดีโอต้องขึ้นต้นด้วย https://"
+    : "";
+
         if (err) return setNotice({ type: "error", title: "ข้อมูลไม่ถูกต้อง", message: err });
 
         const body = {
-            name: form.name.trim(), category_id: form.category_id || null, price, stock_qty: stock,
-            weight_grams: weight, video_url: form.video_url.trim() || null,
-            description: form.description.trim() || null, is_active: form.is_active,
+            name: form.name.trim(),
+            category_id: categoryId,
+            price,
+            stock_qty: stock,
+            weight_grams: weight,
+            video_url: form.video_url.trim() || null,
+            description: form.description.trim() || null,
+            is_active: form.is_active,
         };
+
         setSaving(true);
         try {
             const creating = !id;
@@ -198,7 +219,7 @@ function ProductForm({ productId, categories, canEdit, onClose, onSaved }) {
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field label="หมวดหมู่">
                                     <select value={form.category_id} onChange={set("category_id")} disabled={!canEdit} className={inputCls}>
-                                        <option value="">ไม่ระบุ</option>
+                                        <option value="">เลือกหมวดหมู่</option>
                                         {categories.map((c) => (
                                             <option key={c.id} value={c.id} disabled={c.is_active === false && c.id !== form.category_id}>
                                                 {c.name}{c.is_active === false ? " (ปิดใช้งาน)" : ""}
@@ -305,11 +326,16 @@ export default function AdminProducts() {
     const [data, setData] = useState(null);
     const [categories, setCategories] = useState([]);
     const [error, setError] = useState("");
-    const [form, setForm] = useState(null); // { id } | { id: null }
+    const [form, setForm] = useState(null);
     const [flow, setFlow] = useState(null);
     const closeForm = useCallback(() => setForm(null), []);
 
-    useEffect(() => { adminCategoriesAPI().then((d) => setCategories(d.categories)).catch(() => {}); }, []);
+    useEffect(() => {
+        adminCategoriesAPI()
+            .then((d) => setCategories(d.categories || []))
+            .catch(() => setCategories([]));
+    }, []);
+
     useEffect(() => {
         const t = setTimeout(() => { setDebouncedQ(filters.q); setPage(1); }, 400);
         return () => clearTimeout(t);
@@ -322,6 +348,7 @@ export default function AdminProducts() {
             status: filters.status || undefined, stock: filters.stock || undefined, page, pageSize: 20,
         }).then(setData).catch((e) => setError(apiError(e)));
     }, [debouncedQ, filters.category, filters.status, filters.stock, page]);
+
     useEffect(() => { load(); }, [load]);
 
     const setFilter = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); if (k !== "q") setPage(1); };

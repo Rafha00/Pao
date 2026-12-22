@@ -43,20 +43,102 @@ export const listCategories = async (req, res) => {
 
 export const listProducts = async (req, res) => {
     try {
+        // ================= PAGINATION =================
+
         const page = clampInt(req.query.page, 1, 10000, 1);
         const size = clampInt(req.query.pageSize, 4, 24, 12);
-        let q = supabase.from("products").select(COLS, { count: "exact" }).eq("is_active", true);
 
-        const search = typeof req.query.q === "string" ? req.query.q.replace(/[^\p{L}\p{N}\s.+-]/gu, "").trim().slice(0, 50) : "";
-        if (search) q = q.ilike("name", `%${search}%`);
-        if (typeof req.query.category === "string" && UUID_RE.test(req.query.category)) q = q.eq("category_id", req.query.category);
+        // ================= BASE QUERY =================
+
+        let q = supabase
+            .from("products")
+            .select(COLS, { count: "exact" })
+            .eq("is_active", true);
+
+        // ================= SEARCH =================
+
+        const search =
+            typeof req.query.q === "string"
+                ? req.query.q
+                    .replace(/[^\p{L}\p{N}\s.+-]/gu, "")
+                    .trim()
+                    .slice(0, 50)
+                : "";
+
+        if (search) {
+            q = q.ilike("name", `%${search}%`);
+        }
+
+        // ================= CATEGORY FILTER =================
+
+        if (
+            typeof req.query.category === "string" &&
+            UUID_RE.test(req.query.category)
+        ) {
+            q = q.eq("category_id", req.query.category);
+        }
+
+        // ================= SORT BY =================
+
+        const sortBy =
+            typeof req.query.sortBy === "string"
+                ? req.query.sortBy
+                : "newest";
+
+        const sortOptions = {
+            newest: {
+                column: "created_at",
+                ascending: false,
+            },
+
+            price_asc: {
+                column: "price",
+                ascending: true,
+            },
+
+            price_desc: {
+                column: "price",
+                ascending: false,
+            },
+        };
+
+        // Invalid sortBy falls back to newest
+
+        const sort = sortOptions[sortBy] || sortOptions.newest;
+
+        // ================= PAGINATION RANGE =================
 
         const from = (page - 1) * size;
-        const { data, count, error } = await q.order("created_at", { ascending: false }).range(from, from + size - 1);
+        const to = from + size - 1;
+
+        // ================= EXECUTE QUERY =================
+
+        const { data, count, error } = await q
+            .order(sort.column, {
+                ascending: sort.ascending,
+            })
+            .order("id", {
+                ascending: true,
+            })
+            .range(from, to);
+
         if (error) throw error;
+
+        // ================= PRODUCT META =================
+
         const items = (await attachProductMeta(data)).map(publicShape);
+
+        // ================= RESPONSE =================
+
         res.set("Cache-Control", "public, max-age=30");
-        res.json({ products: items, total: count ?? 0, page, pageSize: size });
+
+        res.json({
+            products: items,
+            total: count ?? 0,
+            page,
+            pageSize: size,
+        });
+
     } catch (e) {
         fail(res, "public.list", e);
     }

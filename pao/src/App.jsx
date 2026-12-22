@@ -7,6 +7,7 @@ import Login from './page/auth/Login.jsx'
 import Register from './page/auth/Register.jsx'
 import AuthLayout from "./layout/AuthLayout";
 import Home from './page/home/index.jsx'
+import About from './page/home/about.jsx'
 import MfaSetup from './page/auth/MfaSetup.jsx'
 import ForgotPassword from './page/auth/ForgotPassword.jsx'
 import ResetPassword from './page/auth/ResetPassword.jsx'
@@ -23,7 +24,10 @@ import AdminProducts from "./page/admin/AdminProducts.jsx";
 import RequirePermission from "./page/admin/RequirePermission.jsx";
 
 import Products from './page/products/Products.jsx'
-
+import Cart from './page/cart/Cart.jsx'
+import Checkout from './page/cart/Checkout.jsx'
+import RequireAuth from './components/RequireAuth.jsx'
+import Orders, { OrderDetail } from './page/cart/Orders.jsx'
 
 import SessionNotifier from "./components/SessionNotifier.jsx";
 function App() {
@@ -53,7 +57,12 @@ function App() {
     </Route>
      
       <Route path="/" element={<Home />} />
-       <Route path="/products" element={<Products />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/products" element={<Products />} />
+      <Route path="/cart" element={<RequireAuth><Cart /></RequireAuth>} />
+      <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
+      <Route path="/orders" element={<RequireAuth><Orders /></RequireAuth>} />
+      <Route path="/orders/:id" element={<RequireAuth><OrderDetail /></RequireAuth>} />
 
     
     

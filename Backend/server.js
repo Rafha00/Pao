@@ -9,6 +9,8 @@ import mfaRoutes from "./Router/mfaRoutes.js"
 import adminRoutes from "./Router/adminRoutes.js";
 import productRoutes from "./Router/productRoutes.js";
 
+import { cartRoutes, addressRoutes, orderRoutes } from "./Router/customerRoutes.js";
+
 dotenv.config();
 
 const app = express();
@@ -33,6 +35,10 @@ app.use("/api/auth/mfa", mfaRoutes)
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin/products", adminRoutes);
 app.use("/api/products", productRoutes);
+
+app.use("/api/cart", cartRoutes);
+app.use("/api/addresses", addressRoutes);
+app.use("/api/orders", orderRoutes);
 
 
 // Home

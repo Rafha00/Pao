@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import Navbar from "../../layout/Navbar.jsx";
+import Footer from "../../layout/Footer.jsx";
 import {
     ArrowRight, ArrowUpRight, Leaf, Flame, ShieldCheck, Truck, Package,
     ShoppingBasket, ClipboardList, MapPin,
@@ -98,6 +100,8 @@ const Home = () => {
     const wrap = "max-w-7xl mx-auto px-5 sm:px-8";
 
     return (
+        <>
+        <Navbar />
         <main className="home-root overflow-hidden bg-[#f8f6f1] text-[#1a2b22]">
             <style>{css}</style>
 
@@ -323,34 +327,11 @@ const Home = () => {
                 </div>
             </section>
 
-            {/* ================= FOOTER ================= */}
-            <footer className="bg-[#0f1c15] text-white">
-                <div className={`${wrap} grid gap-10 py-16 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]`}>
-                    <div>
-                        <p className="f-display text-2xl font-bold">{BRAND}</p>
-                        <p className="mt-4 max-w-sm text-sm leading-7 text-white/60">
-                            ซาลาเปาและขนมจีบนึ่งสดใหม่ พร้อมบริการจัดส่งทั่วประเทศไทย
-                        </p>
-                    </div>
-                    <nav aria-label="ลิงก์ด่วน" className="flex flex-col gap-3 text-sm text-white/70">
-                        <p className="mb-1 font-semibold text-white">เมนูหลัก</p>
-                        <a href="/" className="hover:text-[#ffb27a] transition">หน้าแรก</a>
-                        <a href="/products" className="hover:text-[#ffb27a] transition">สินค้าทั้งหมด</a>
-                        <a href="/about" className="hover:text-[#ffb27a] transition">เกี่ยวกับเรา</a>
-                        <a href="/contact" className="hover:text-[#ffb27a] transition">ติดต่อเรา</a>
-                    </nav>
-                    <div className="flex flex-col gap-3 text-sm text-white/70">
-                        <p className="mb-1 font-semibold text-white">บริการ</p>
-                        <p>ซาลาเปาและขนมจีบ</p>
-                        <p>จัดส่งทั่วประเทศ</p>
-                        <p>ดูแลลูกค้า</p>
-                    </div>
-                </div>
-                <div className="border-t border-white/10 py-6 text-center text-xs text-white/40">
-                    © {new Date().getFullYear()} {BRAND} สงวนลิขสิทธิ์
-                </div>
-            </footer>
+                   <Footer brand={BRAND} wrap={wrap} />
+                    
+            
         </main>
+        </>
     );
 };
 
