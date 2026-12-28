@@ -139,22 +139,28 @@ function ProductDialog({ product, onClose, onAdd }) {
     const [adding, setAdding] = useState(false);
 
     useEffect(() => {
-        closeRef.current?.focus();
+    closeRef.current?.focus();
 
-        const prev = document.body.style.overflow;
+    const prev = document.body.style.overflow;
+    if (prev !== "hidden") {
         document.body.style.overflow = "hidden";
+    }
 
-        const onKey = (e) => {
-            if (e.key === "Escape") onClose();
-        };
+    const onKey = (e) => {
+        if (e.key === "Escape") onClose();
+    };
 
-        document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
 
-        return () => {
+    return () => {
+        document.removeEventListener("keydown", onKey);
+        if (prev === "hidden") {
+            document.body.style.removeProperty("overflow");
+        } else {
             document.body.style.overflow = prev;
-            document.removeEventListener("keydown", onKey);
-        };
-    }, [onClose]);
+        }
+    };
+}, [onClose]);
 
     const video =
         typeof product.video_url === "string" &&

@@ -4,6 +4,7 @@ import { authenticate } from "../middleware/authenticate.js";
 import * as cart from "../Controller/cartController.js";
 import * as addr from "../Controller/addressController.js";
 import * as order from "../Controller/orderController.js";
+import * as payment from "../Controller/paymentController.js";
 
 const limiter = (limit) =>
     rateLimit({ windowMs: 60 * 1000, limit, standardHeaders: true, legacyHeaders: false, message: { success: false, message: "คำขอถี่เกินไป กรุณารอสักครู่" } });
@@ -35,3 +36,5 @@ export const orderRoutes = make(60);
 orderRoutes.post("/checkout", limiter(10), order.checkout);
 orderRoutes.get("/", order.listOrders);
 orderRoutes.get("/:id", order.getOrder);
+orderRoutes.post("/:id/pay", limiter(10), payment.pay);
+orderRoutes.post("/:id/cancel", limiter(20), payment.cancelMyOrder);

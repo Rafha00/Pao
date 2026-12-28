@@ -7,7 +7,7 @@ let transporter;
 
 const provider = () => (process.env.MAIL_PROVIDER || "").toLowerCase();
 // ชื่อแบรนด์ในอีเมล ตั้งที่ .env: APP_NAME="PAO EXPRESS"
-const appName = () => process.env.APP_NAME || "Sapwara EXPRESS";
+const appName = () => process.env.APP_NAME || "BAO EXPRESS";
 const baseUrl = () => (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
 
 const esc = (s) =>
@@ -127,5 +127,56 @@ export const sendAccountExistsEmail = ({ to }) => {
             `<p>มีการสมัครสมาชิกด้วยอีเมลนี้ แต่คุณมีบัญชีอยู่แล้ว</p>${button(`${baseUrl()}/login`, "เข้าสู่ระบบ")}
 <p style="font-size:13px;color:#6b7280">ลืมรหัสผ่าน? <a href="${baseUrl()}/forgot-password">รีเซ็ตรหัสผ่าน</a><br>หากไม่ใช่คุณ ไม่ต้องทำอะไร</p>`
         ),
+    });
+};
+
+/* ---------------- อีเมลแจ้งความคืบหน้าคำสั่งซื้อ ---------------- */
+const baht = (n) => `฿${Number(n).toLocaleString("th-TH", { maximumFractionDigits: 2 })}`;
+
+const orderTable = (order, items) => {
+    const rows = items
+        .map((it) => `<tr><td style="padding:6px 0">${esc(it.product_name)} × ${Number(it.quantity)}</td><td style="padding:6px 0;text-align:right">${baht(it.line_total)}</td></tr>`)
+        .join("");
+    return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:14px 0;border-top:1px solid #eee">${rows}
+<tr><td style="padding:6px 0;color:#6b7280">ค่าจัดส่ง</td><td style="padding:6px 0;text-align:right">${Number(order.shipping_fee) === 0 ? "ฟรี" : baht(order.shipping_fee)}</td></tr>
+<tr><td style="padding:8px 0;border-top:1px solid #eee;font-weight:700">รวมทั้งสิ้น</td><td style="padding:8px 0;border-top:1px solid #eee;text-align:right;font-weight:700">${baht(order.total)}</td></tr></table>`;
+};
+
+// kind: "paid" | "shipped" | "cancelled"   (ข้อความที่มาจากผู้ใช้/พนักงานผ่าน esc() ทุกจุด)
+export const sendOrderEmail = ({ to, name, kind, order, items, extra = {} }) => {
+    const link = `${baseUrl()}/orders/${order.id}`;
+    const no = esc(order.order_no);
+
+    const cfg = {
+        paid: {
+            subject: `ชำระเงินสำเร็จ ${order.order_no} - ${appName()}`,
+            title: "ชำระเงินสำเร็จ",
+            html: `เราได้รับการชำระเงินสำหรับคำสั่งซื้อ <b>${no}</b> แล้ว ทีมงานกำลังเตรียมสินค้าของคุณ`,
+            text: `เราได้รับการชำระเงินสำหรับคำสั่งซื้อ ${order.order_no} แล้ว ทีมงานกำลังเตรียมสินค้าของคุณ`,
+        },
+        shipped: {
+            subject: `จัดส่งแล้ว ${order.order_no} - ${appName()}`,
+            title: "สินค้าของคุณถูกจัดส่งแล้ว",
+            html: `คำสั่งซื้อ <b>${no}</b> ถูกส่งแล้วโดย <b>${esc(order.carrier)}</b><br>เลขพัสดุ: <b>${esc(order.tracking_no)}</b>`,
+            text: `คำสั่งซื้อ ${order.order_no} ถูกส่งแล้วโดย ${order.carrier} เลขพัสดุ: ${order.tracking_no}`,
+        },
+        cancelled: {
+            subject: `ยกเลิกคำสั่งซื้อ ${order.order_no} - ${appName()}`,
+            title: "คำสั่งซื้อถูกยกเลิก",
+            html: `คำสั่งซื้อ <b>${no}</b> ถูกยกเลิกแล้ว${extra.reason ? `<br>เหตุผล: ${esc(extra.reason)}` : ""}${
+                extra.refunded ? "<br><b>เราคืนเงินเต็มจำนวนให้คุณแล้ว</b> ระยะเวลาที่เงินเข้าบัญชีขึ้นอยู่กับธนาคารผู้ออกบัตรของคุณ" : ""
+            }`,
+            text: `คำสั่งซื้อ ${order.order_no} ถูกยกเลิกแล้ว${extra.reason ? ` เหตุผล: ${extra.reason}` : ""}${
+                extra.refunded ? " เราคืนเงินเต็มจำนวนให้คุณแล้ว ระยะเวลาที่เงินเข้าบัญชีขึ้นอยู่กับธนาคารผู้ออกบัตรของคุณ" : ""
+            }`,
+        },
+    }[kind];
+    if (!cfg) return Promise.resolve(false);
+
+    return sendMail({
+        to,
+        subject: cfg.subject,
+        text: `สวัสดี ${name || ""}\n\n${cfg.text}\n\nดูรายละเอียด: ${link}`,
+        html: wrap(cfg.title, `<p>สวัสดี ${esc(name)}</p><p style="line-height:1.7">${cfg.html}</p>${orderTable(order, items)}${button(link, "ดูคำสั่งซื้อ")}`),
     });
 };

@@ -28,3 +28,10 @@ export const adminUploadImageAPI = async (id, file) => {
     fd.append("image", file);
     return (await api.post(`/admin/products/${id}/images`, fd, { headers: { "Content-Type": "multipart/form-data" } })).data;
 };
+
+// ---- ออเดอร์ ----
+export const adminOrdersAPI = (params) => get("/admin/orders", params);
+export const adminOrderAPI = (id) => get(`/admin/orders/${id}`);
+export const adminConfirmOrderAPI = (id) => send("post", `/admin/orders/${id}/confirm`);
+export const adminShipOrderAPI = (id, body) => send("post", `/admin/orders/${id}/ship`, body);
+export const adminCancelOrderAPI = (id, reason) => send("post", `/admin/orders/${id}/cancel`, { reason });

@@ -1,5 +1,6 @@
 import supabase from "../config/supabase.js";
-import { getStripe } from "../utils/Stripe.js"
+import { getStripe } from "../utils/stripe.js";
+import { notifyOrder } from "../utils/orderMail.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAY_WINDOW_MIN = 31; // Stripe กำหนดให้ session อยู่ได้อย่างน้อย 30 นาที
@@ -135,6 +136,9 @@ export async function applyPaidSession(stripe, session) {
         p_order: orderId, p_session: session.id, p_intent: intentId(session), p_amount_satang: session.amount_total,
     });
     if (error) throw error;
+
+    // ส่งอีเมลเฉพาะครั้งแรกที่เปลี่ยนเป็น paid (webhook ที่ส่งซ้ำจะได้ "already" จึงไม่ส่งซ้ำ)
+    if (result === "paid") void notifyOrder(orderId, "paid");
 
     // จ่ายหลังออเดอร์ถูกยกเลิกไปแล้ว (เช่นหมดเวลา) -> คืนเงินอัตโนมัติ ไม่ปล่อยให้เก็บเงินโดยไม่ได้ของ
     if (result === "cancelled_needs_refund" && intentId(session)) {

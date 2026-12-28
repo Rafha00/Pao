@@ -15,7 +15,7 @@ import {
 export default function Login() {
     const navigate = useNavigate();
     const location = useLocation();
-    const redirectTo = safeRedirect(location.state?.from?.pathname);
+    const redirectTo = safeRedirect(location.state?.from?.pathname, "/products");
 
     const [form, setForm] = useState({ email: "", password: "", remember: false });
     const [loading, setLoading] = useState(false);

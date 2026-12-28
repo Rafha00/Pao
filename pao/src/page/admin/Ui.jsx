@@ -71,10 +71,23 @@ export const ACTION_LABELS = {
     "product.image_added": "เพิ่มรูปสินค้า",
     "product.image_removed": "ลบรูปสินค้า",
     "product.image_primary": "เปลี่ยนรูปหลักสินค้า",
+    "order.confirmed": "ยืนยันคำสั่งซื้อ",
+    "order.shipped": "จัดส่งคำสั่งซื้อ",
+    "order.cancelled": "ยกเลิกคำสั่งซื้อ",
+};
+
+// สถานะออเดอร์ตาม enum order_status [ชื่อไทย, โทนสีของ Badge]
+export const ORDER_STATUS = {
+    pending_payment: ["รอชำระเงิน", "amber"],
+    paid: ["ชำระเงินแล้ว", "green"],
+    awaiting_shipment: ["รอจัดส่ง", "blue"],
+    shipped: ["จัดส่งแล้ว", "orange"],
+    cancelled: ["ยกเลิก", "red"],
 };
 export const describeLog = (log) => {
     const base = ACTION_LABELS[log.action] || log.action;
     if (log.action === "user.role_changed" && log.meta) return `${base}: ${ROLE_LABELS[log.meta.from] || log.meta.from} → ${ROLE_LABELS[log.meta.to] || log.meta.to}`;
     if (log.action.startsWith("product.") && log.meta?.name) return `${base}: ${log.meta.name}`;
+    if (log.action.startsWith("order.") && log.meta?.order_no) return `${base}: ${log.meta.order_no}`;
     return base;
 };

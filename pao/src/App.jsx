@@ -19,6 +19,7 @@ import AdminLayout from './page/admin/AdminLayout.jsx'
 import AdminDashboard from './page/admin/AdminDashboard.jsx'
 import AdminUsers from './page/admin/AdminUsers.jsx'
 import AdminAudit from './page/admin/AdminAudit.jsx'
+import AdminOrders from './page/admin/AdminOrders.jsx'
 
 import AdminProducts from "./page/admin/AdminProducts.jsx";
 import RequirePermission from "./page/admin/RequirePermission.jsx";
@@ -52,6 +53,7 @@ function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="users" element={<AdminUsers />} />
         <Route path="audit" element={<AdminAudit />} />
+        <Route path="orders" element={<RequirePermission perm="orders.view"><AdminOrders /></RequirePermission>} />
         <Route path="products" element={<RequirePermission perm="products.view"><AdminProducts /></RequirePermission>} />
       </Route>
     </Route>
